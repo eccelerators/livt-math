@@ -2,6 +2,18 @@
 
 All notable changes to this package are documented here.
 
+## 1.7.4 - 2026-12-09
+
+### Changed
+
+- Update the Livt.Base dependency to 1.3.0 and align the package documentation
+  with the declared dependency.
+
+### Compatibility
+
+- Arithmetic APIs, numeric behavior, storage layouts and timing contracts are
+  unchanged.
+
 ## 1.7.3 - 2026-11-22
 
 ### Improved

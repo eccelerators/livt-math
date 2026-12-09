@@ -9,10 +9,11 @@ processing.
 
 ```toml
 [dependencies]
-Livt.Math = "1.7.3"
+Livt.Math = "1.7.4"
 ```
 
-`Livt.Math` depends on `Livt.Base 1.2.0`. See
+`Livt.Math` depends on `Livt.Base 1.3.0`. Version 1.7.4 updates this dependency;
+arithmetic APIs, numeric behavior and timing contracts remain unchanged. See
 [CHANGELOG.md](CHANGELOG.md) for release notes and compatibility guidance.
 
 The package surface is intentionally small and practical:
