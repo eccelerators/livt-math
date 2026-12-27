@@ -1,0 +1,158 @@
+namespace Livt.Math.Tests.Trigonometry
+
+using Livt.Math.Trigonometry
+
+/**
+ * Checks arithmetic timing and reset recovery on every edge of the shared clock.
+ * Raw observations cross only the deliberate test reset boundary, without latency.
+ */
+component CordicLifecycleProbe
+{
+	// Owned reset-domain fixture and per-edge stimulus.
+	worker: CordicResetDomain
+	start: bool
+	tick: int
+	resetLine: logic
+	request: logic
+	valid: bool
+	angle: logic[16]
+	x: logic[16]
+	y: logic[16]
+	scenario: int
+	age: int
+	rotationAck: logic
+	vectoringAck: logic
+	sine: int
+	cosine: int
+	phase: int
+	magnitude: uint
+	rotationSuccess: bool
+	vectoringSuccess: bool
+	expectedSin: int
+	expectedCos: int
+	expectedPhase: int
+	expectedMagnitude: int
+
+	// Held completion flag for the scheduled test controller.
+	public done: out bool
+
+	/**
+	 * Shares the test clock while independently controlling the worker reset.
+	 */
+	new(start: in bool)
+	{
+		this.start = start
+		worker = new CordicResetDomain(context, context.clk, resetLine as reset)
+	}
+
+	/**
+	 * Drives known-origin stimulus and observes the same-clock worker directly.
+	 */
+	process Drive[]()
+	{
+		resetLine = 0b0
+
+		if (!start || tick < 2 || tick == 10 || tick == 11) { resetLine = 0b1 }
+
+		request = 0b0
+		valid = true
+		angle = 8192 as logic[16]
+		x = 1
+		y = 2
+		scenario = 0
+		age = 0
+		expectedSin = 23170
+		expectedCos = 23170
+		expectedPhase = 11548
+		expectedMagnitude = 2
+
+		if (tick >= 2 && tick < 10) { request = 0b1 }
+
+		if (tick >= 30) {
+			scenario = (tick - 30) / 80
+			age = (tick - 30) % 80
+			request = 0b1
+
+			if (scenario % 2 == 1) { request = 0b0 }
+
+			if (scenario == 1) {
+				angle = 24576 as logic[16]
+				x = 32767 as logic[16]
+				y = 32767 as logic[16]
+				expectedCos = -23170
+				expectedPhase = 8192
+				expectedMagnitude = 46340
+			} elif (scenario == 2) {
+				valid = false
+				expectedSin = 0
+				expectedCos = 0
+				expectedPhase = 0
+				expectedMagnitude = 0
+			} elif (scenario == 3) {
+				angle = 0xE000
+				x = 0xFFFF
+				y = 0xFFFE
+				expectedSin = -23170
+				expectedPhase = -21220
+				expectedMagnitude = 2
+			}
+		}
+
+		worker.request = request
+		worker.valid = valid
+		worker.angle = angle
+		worker.x = x
+		worker.y = y
+		rotationAck = cross worker.rotationAck
+		vectoringAck = cross worker.vectoringAck
+		sine = cross worker.sine
+		cosine = cross worker.cosine
+		phase = cross worker.phase
+		magnitude = cross worker.magnitude
+		rotationSuccess = cross worker.rotationSuccess
+		vectoringSuccess = cross worker.vectoringSuccess
+	}
+
+	/**
+	 * Verifies exact completion timing, retained results, reset cancellation and recovery.
+	 */
+	process CheckEdges()
+	{
+		state Check {
+			if (start && !done) {
+				if (tick >= 3 && tick < 10) {
+					assert rotationAck == 0b0 && vectoringAck == 0b0
+				}
+
+				if (tick >= 12 && tick < 30) {
+					assert rotationAck == 0b0 && vectoringAck == 0b0
+					assert sine == 0 && cosine == 0 && phase == 0 && magnitude == 0n0
+					assert !rotationSuccess && !vectoringSuccess
+				}
+
+				if (tick >= 30) {
+					if (valid) {
+						assert (rotationAck == request) == (age >= 19)
+						assert (vectoringAck == request) == (age >= 54)
+					} else {
+						assert (rotationAck == request) == (age >= 1)
+						assert (vectoringAck == request) == (age >= 1)
+					}
+
+					if (age >= 60) {
+						assert rotationSuccess == valid && vectoringSuccess == valid
+						assert sine >= expectedSin - 4 && sine <= expectedSin + 4
+						assert cosine >= expectedCos - 4 && cosine <= expectedCos + 4
+						assert phase >= expectedPhase - 4 && phase <= expectedPhase + 4
+						assert magnitude as int >= expectedMagnitude - 4
+						assert magnitude as int <= expectedMagnitude + 4
+					}
+				}
+
+				if (tick == 349) { done = true } else { tick++ }
+			}
+
+			goto Check
+		}
+	}
+}

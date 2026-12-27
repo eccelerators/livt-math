@@ -1,6 +1,6 @@
 [project]
 name = "Livt.Math"
-version = "1.7.4"
+version = "1.8.0"
 description = "Reusable integer and fixed-point arithmetic, complex numbers, trigonometry, and statistics for FPGA applications written in Livt."
 authors = ["Denis Vasilík"]
 repository = "https://github.com/eccelerators/livt-math"
@@ -21,6 +21,7 @@ components = [
     "WideArithmeticTest",
     "WideArithmeticPipelineTest",
     "IntegerDivisionTest",
+    "UnsignedDivisionPolicyTest",
     "IntegerMathTest",
     "UnsignedMathTest",
     "SqrtLUTTest",
@@ -52,7 +53,19 @@ components = [
 ]
 
 [publish]
-files = ["README.md", "CHANGELOG.md", "docs/usage.md", "LICENSE"]
+files = [
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "docs/CheckedBlockMac.md",
+    "docs/CordicAtan2MagnitudeQ15.md",
+    "docs/CordicSinCosQ15.md",
+    "docs/IntegerDivision.md",
+    "docs/SpecialFunctions.md",
+    "docs/StreamingMomentsInt16.md",
+    "docs/WideArithmetic.md",
+    "docs/usage.md"
+]
 
 [dependencies]
 Livt.Base = "1.3.0"

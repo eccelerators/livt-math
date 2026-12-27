@@ -1,0 +1,12 @@
+namespace Livt.Math.Arithmetic
+
+/**
+ * Compile-time scheduling policy for an unsigned division worker.
+ * Staged favors shorter combinational paths; Compact retains one state per bit step.
+ * Actual latency, area and maximum frequency depend on synthesis and the target.
+ */
+enum DivisionImplementation
+{
+	Staged
+	Compact
+}

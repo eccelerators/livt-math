@@ -9,12 +9,14 @@ processing.
 
 ```toml
 [dependencies]
-Livt.Math = "1.7.4"
+Livt.Math = "1.8.0"
 ```
 
-`Livt.Math` depends on `Livt.Base 1.3.0`. Version 1.7.4 updates this dependency;
-arithmetic APIs, numeric behavior and timing contracts remain unchanged. See
-[CHANGELOG.md](CHANGELOG.md) for release notes and compatibility guidance.
+`Livt.Math` depends on `Livt.Base 1.3.0`. Version 1.8.0 adds compile-time unsigned
+division policies and defaults to staged execution for shorter combinational
+paths. Numeric and error contracts are unchanged; scheduled division and its
+consumers can take more cycles. See [CHANGELOG.md](CHANGELOG.md) and the
+[division upgrade guide](docs/IntegerDivision.md#upgrading-to-180).
 
 The package surface is intentionally small and practical:
 
@@ -31,6 +33,10 @@ The package surface is intentionally small and practical:
   magnitude, absolute-value, and saturating add/subtract helpers.
 - `Livt.Math.Arithmetic.UnsignedMath`: context-free uint saturating add/subtract
   helpers.
+- `Livt.Math.Arithmetic.IntegerDivision` / `UnsignedDivision`: exact scheduled
+  quotient, remainder and Euclidean modulo through `IIntegerDivision<T>`.
+- `Livt.Math.Arithmetic.DivisionImplementation`: staged (default) or compact
+  compile-time scheduling for the unsigned worker.
 - `Livt.Math.Sqrt.SqrtInt32`: floor square root across the non-negative signed
   int32 range.
 - `Livt.Math.FixedPoint.ReciprocalSqrtQ15`: reciprocal square root scaled by
@@ -200,7 +206,11 @@ semantics and configuration tradeoffs.
 ### Scheduled division and modulo
 
 [Integer division](docs/IntegerDivision.md) defines the shared exact API:
-`IntegerDivision<BITS>`, `UnsignedDivision<BITS>`, and `IIntegerDivision<T>`.
+`IntegerDivision<BITS>`, `UnsignedDivision<BITS, IMPLEMENTATION>`, and
+`IIntegerDivision<T>`. Unsigned workers default to `DivisionImplementation.Staged`,
+which separates each bit step into three states. Select
+`DivisionImplementation.Compact` to retain the original one-state bit step;
+latency and physical timing depend on the target.
 Compute quotient and remainder together, or use the `Divide` and `Remainder`
 convenience calls. `ModuloEuclidean` explicitly requests nonnegative modulo.
 
@@ -300,6 +310,7 @@ Run focused arithmetic tests through Livt:
 livt test --run StreamingArithmeticPipelineTest
 livt test --run WideArithmeticPipelineTest
 livt test --run IntegerDivisionTest
+livt test --run UnsignedDivisionPolicyTest
 livt test --run DivisionPipelineEdgeTest
 livt test --run WideArithmeticLifecycleTest
 livt test --run CordicLifecycleTest
@@ -316,13 +327,16 @@ recovery. Add new behavioral coverage as Livt test components and run it through
 The lifecycle probes use context-free wiring and clocked monitors so their cycle
 counts exclude scheduled test-call overhead. Their clocks come from test
 contexts, and the reset controller stays outside the reset domain under test.
+Stimulus inputs retain their origin through `@RefContext`; explicit crossings
+at the shared-clock, separate-reset boundary preserve the per-edge checks
+without introducing synchronization latency into the fixtures.
 
 | Area | Livt coverage |
 | --- | --- |
 | Streaming unsigned division | 64-stage scoreboard, bubbles (including `U`/`X` payloads), consecutive transfers, tags, full-width operands, zero divisors, backpressure, reset and recovery |
 | Wide arithmetic | All four rounding-stage/fast-path configurations; all 63 positive power-of-two divisors; ties-to-even, signed limits, overflow and failure recovery; primitive latency, retained results and held requests |
 | Rotation and vectoring CORDIC | Public API boundary tests plus 64 independent reference vectors each; primitive timing, invalid requests, retained outputs and reset recovery |
-| Scheduled integer division | Existing exhaustive four-bit arithmetic and boundary tests; caller/worker cancellation and recovery under synchronous and asynchronous reset policies |
+| Scheduled integer division | Both implementations: exhaustive four-bit arithmetic, 1/31/32-bit boundaries, failure/recovery, and caller/worker cancellation under synchronous and asynchronous reset policies |
 | Special functions | Existing domain tests plus 32 independent logarithm and 32 exponential reference values |
 
 These are behavioral regressions, not synthesis measurements. They do not replace

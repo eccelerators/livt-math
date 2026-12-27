@@ -3,6 +3,59 @@
 `Livt.Math` exposes fixed-size arithmetic components. These examples show the
 basic call order and boundary behavior expected by the package.
 
+## Scheduled Integer Division
+
+Own one worker per serialized caller. `UnsignedDivision<32>` uses the staged
+policy introduced in Livt.Math 1.8.0. Compute once when both quotient and
+remainder are needed, and check success before consuming the results.
+
+```livt
+namespace Example
+
+using Livt.Math.Arithmetic
+
+/**
+ * Owns an exact unsigned worker with a compile-time scheduling choice.
+ */
+component DivisionExample<
+	IMPLEMENTATION: DivisionImplementation = DivisionImplementation.Staged
+>
+{
+	// One serialized owner reads both results from the same computation.
+	divider: UnsignedDivision<32, IMPLEMENTATION>
+
+	/**
+	 * Constructs the selected worker in the inherited context.
+	 */
+	new()
+	{
+		divider = new UnsignedDivision<32, IMPLEMENTATION>()
+	}
+
+	/**
+	 * Checks quotient and remainder from one completed scheduled request.
+	 */
+	public fn Run() bool
+	{
+		if (!divider.Compute(100, 7)) {
+			return false
+		}
+
+		var quotient = divider.GetQuotient()
+		var remainder = divider.GetRemainder()
+		return quotient == 14 && remainder == 2
+	}
+}
+```
+
+`DivisionExample<DivisionImplementation.Compact>` selects the previous
+single-state bit step. Both policies produce the same results; Staged adds
+register boundaries and takes more cycles. Scheduling overhead contributes to
+call latency, and physical timing must be measured in the consumer design.
+Use `IntegerDivision<BITS>` for signed inputs. See
+[integer division](IntegerDivision.md) for width limits, error handling,
+reset cancellation and upgrade guidance.
+
 ## Bounded Stream Statistics
 
 Use `StreamingMomentsInt16` when a finite block needs integer mean, population

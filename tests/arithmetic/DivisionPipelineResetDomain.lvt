@@ -1,0 +1,69 @@
+namespace Livt.Math.Tests.Arithmetic
+
+using Livt.Math.Arithmetic
+
+/**
+ * Owns the streaming divider in a separately reset test context.
+ * The source context uses this same clock. Its reset is deliberately independent
+ * so the scoreboard can verify a worker reset without losing its own observations.
+ * Raw crossings are confined to this same-clock fixture and add no latency.
+ */
+component DivisionPipelineResetDomain
+{
+	// Owned arithmetic worker and the exact origin of test stimulus.
+	worker: UnsignedDivisionPipelinePrimitive
+	sourceContext: IContext
+
+	// Inputs retain their test-controller context across the reset boundary.
+	@RefContext(sourceContext)
+	public valid: in bool
+
+	@RefContext(sourceContext)
+	public ready: in bool
+
+	@RefContext(sourceContext)
+	public a: in logic[64]
+
+	@RefContext(sourceContext)
+	public b: in logic[64]
+
+	@RefContext(sourceContext)
+	public tag: in logic[64]
+
+	// Observations belong to the independently reset worker context.
+	public inputReady: out bool
+	public outputValid: out bool
+	public failed: out bool
+	public quotient: out logic[64]
+	public remainder: out logic[64]
+	public outputTag: out logic[64]
+
+	/**
+	 * Preserves stimulus provenance and binds the shared clock and controlled reset.
+	 */
+	new(origin: IContext, clk: in clock, resetLine: in reset)
+	{
+		context.clk = clk
+		context.rst = resetLine
+		sourceContext = origin
+		worker = new UnsignedDivisionPipelinePrimitive()
+	}
+
+	/**
+	 * Connects same-clock stimulus and worker observations without extra registers.
+	 */
+	process Observe[]()
+	{
+		worker.inputValid = cross this.valid
+		worker.outputReady = cross this.ready
+		worker.dividend = cross this.a
+		worker.divisor = cross this.b
+		worker.inputTag = cross this.tag
+		inputReady = worker.inputReady
+		outputValid = worker.outputValid
+		failed = worker.failed
+		quotient = worker.quotient
+		remainder = worker.remainder
+		outputTag = worker.outputTag
+	}
+}

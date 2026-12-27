@@ -2,6 +2,56 @@
 
 All notable changes to this package are documented here.
 
+## 1.8.0 - 2026-12-27
+
+### Added
+
+- `DivisionImplementation.Staged` and `DivisionImplementation.Compact`, selected
+  through the second `UnsignedDivision<BITS, IMPLEMENTATION>` generic parameter.
+- Both-policy arithmetic and reset tests covering width boundaries, full-width
+  operands, errors, retained results and recovery.
+
+### Changed
+
+- `UnsignedDivision` defaults to three registered states per bit step: shift,
+  compare/subtract, then select. A shifting operand and a generic-sized loop
+  counter reduce combinational depth. `Compact` retains the previous one-state
+  bit-step implementation.
+
+### Fixed
+
+- Preserve signal origins and declare same-clock reset crossings in the
+  streaming-divider, wide-arithmetic and CORDIC test fixtures. Their per-edge
+  timing and arithmetic checks retain the original behavior without adding
+  synchronizer latency.
+- Split fixture components into their own named files and document the deliberate
+  reset boundaries.
+
+### Packaging
+
+- Include all API guides linked from the README in the published package.
+- Add unsigned-divider usage and upgrade guidance for the scheduling policies.
+
+### Compatibility
+
+- Existing divider declarations remain source compatible. Quotient, remainder,
+  error handling, reset behavior and `IIntegerDivision<T>` are unchanged.
+- Scheduled calls using the new default can take more cycles, including calls
+  through the signed adapter and other components owning a default unsigned
+  worker. Explicitly select `Compact` on an unsigned worker to retain its
+  previous bit-step implementation; exact call latency still includes scheduling
+  and handshake overhead.
+- The streaming divider, wide-arithmetic and CORDIC production interfaces and
+  timing contracts are unchanged. Physical frequency and area remain dependent
+  on the consumer design and synthesis target.
+- The dependency remains Livt.Base 1.3.0.
+
+### Validation
+
+- The complete `livt test` suite passes: 138 passed, 0 failed, 0 skipped.
+- `livt build -R` succeeds, and the documented usage example compiles in release
+  mode with both scheduling policies.
+
 ## 1.7.4 - 2026-12-09
 
 ### Changed

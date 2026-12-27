@@ -2,14 +2,23 @@ namespace Livt.Math.Arithmetic
 
 /**
  * Exact unsigned division for operands fitting BITS (1..32). A restoring loop
- * performs BITS scheduled bit steps; setup and function handshakes add latency.
- * The compare-before-shift recurrence avoids a 33-bit remainder intermediate.
+ * consumes BITS dividend bits. Staged splits each bit step over three states;
+ * Compact keeps the original single-state bit step. Setup and handshakes add latency.
+ * Both policies preserve full-width results, with no universal clock-frequency promise.
  * Values outside the configured range and zero divisors fail instead of truncating.
  * Own one instance per serialized caller; use IIntegerDivision<uint> for substitution.
  */
-component UnsignedDivision<BITS: int = 32> : IIntegerDivision<uint>
+component UnsignedDivision<
+	BITS: int = 32,
+	IMPLEMENTATION: DivisionImplementation = DivisionImplementation.Staged
+> :
+	IIntegerDivision<uint>
 {
 	static assert BITS >= 1 && BITS <= 32, "division width must be 1..32"
+	static assert IMPLEMENTATION == DivisionImplementation.Staged || IMPLEMENTATION == DivisionImplementation.Compact, "unsupported division implementation"
+
+	// The staged loop counts from BITS down to zero without a full-width counter.
+	const ITERATION_BITS: int = Bits.RequiredFor(BITS)
 
 	// Results of the latest completed request; reset clears all observations.
 	quotient: uint
@@ -37,22 +46,58 @@ component UnsignedDivision<BITS: int = 32> : IIntegerDivision<uint>
 
 		var q: uint = 0
 		var r: uint = 0
-		var half = divisor >> 1
-		var odd = divisor & 1
-		var bitIndex = BITS
 
-		while (bitIndex > 0) {
-			state {
-				bitIndex--
-				var nextBit = (dividend >> bitIndex) & 1
-				var subtract = r > half || (r == half && (odd == 0 || nextBit == 1))
-				q = q << 1
+		static if (IMPLEMENTATION == DivisionImplementation.Staged) {
+			var operand = dividend
+			var remaining: logic[ITERATION_BITS] = BITS as logic[ITERATION_BITS]
+			var carry = false
+			var subtract = false
+			var difference: uint = 0
 
-				if (subtract) {
-					r = ((r - half) << 1) + nextBit - odd
-					q = q | 1
-				} else {
-					r = (r << 1) + nextBit
+			while (remaining != 0) {
+				// Shift in one dividend bit; preserve the 33rd remainder bit separately.
+				state {
+					carry = (r >> 31) != 0
+					r = (r << 1) | ((operand >> (BITS - 1)) & 1)
+					operand = operand << 1
+				}
+
+				// Compare and subtract in parallel, then register both results.
+				state {
+					subtract = carry || r >= divisor
+					difference = r - divisor
+				}
+
+				// With the previous remainder below divisor, the selected result fits uint32.
+				state {
+					q = q << 1
+
+					if (subtract) {
+						r = difference
+						q = q | 1
+					}
+
+					remaining--
+				}
+			}
+		} else {
+			var half = divisor >> 1
+			var odd = divisor & 1
+			var bitIndex = BITS
+
+			while (bitIndex > 0) {
+				state {
+					bitIndex--
+					var nextBit = (dividend >> bitIndex) & 1
+					var subtract = r > half || (r == half && (odd == 0 || nextBit == 1))
+					q = q << 1
+
+					if (subtract) {
+						r = ((r - half) << 1) + nextBit - odd
+						q = q | 1
+					} else {
+						r = (r << 1) + nextBit
+					}
 				}
 			}
 		}

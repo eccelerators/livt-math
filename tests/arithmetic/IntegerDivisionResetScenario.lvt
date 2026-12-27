@@ -1,0 +1,53 @@
+namespace Livt.Math.Tests.Arithmetic
+
+using Livt.Math.Arithmetic
+
+/**
+ * Caller and worker reset together so cancellation cannot leave a waiting caller.
+ * Test controls share the clock but have a separate reset. The test holds start
+ * stable across many edges; explicit raw crossings are confined to this fixture.
+ */
+component IntegerDivisionResetScenario<
+	IMPLEMENTATION: DivisionImplementation = DivisionImplementation.Staged
+>
+{
+	// Owned arithmetic worker and held test stimulus.
+	divider: UnsignedDivision<32, IMPLEMENTATION>
+	testOrigin: IContext
+
+	@RefContext(testOrigin)
+	public start: in bool
+
+	public done: out bool
+
+	/**
+	 * Binds the controlled reset domain and preserves the test stimulus origin.
+	 */
+	new(testContext: IContext, clk: in clock, resetLine: in reset)
+	{
+		context.clk = clk
+		context.rst = resetLine
+		testOrigin = testContext
+		divider = new UnsignedDivision<32, IMPLEMENTATION>()
+	}
+
+	/**
+	 * Waits for the held test stimulus, checks a complete result, then retains done.
+	 */
+	process Run()
+	{
+		while (!(cross this.start)) {
+			state {}
+		}
+
+		assert divider.Compute(0n100, 0n7)
+		assert divider.GetQuotient() == 0n14
+		assert divider.GetRemainder() == 0n2
+		assert !divider.Failed()
+		done = true
+
+		state Hold {
+			goto Hold
+		}
+	}
+}

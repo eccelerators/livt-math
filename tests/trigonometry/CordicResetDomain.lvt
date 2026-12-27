@@ -1,0 +1,74 @@
+namespace Livt.Math.Tests.Trigonometry
+
+using Livt.Math.Trigonometry
+
+/**
+ * Owns arithmetic workers in a separately reset test context on the shared clock.
+ * Explicit raw crossings preserve per-edge test timing across that reset boundary.
+ */
+component CordicResetDomain
+{
+	// Owned arithmetic workers and the exact origin of test stimulus.
+	sourceContext: IContext
+	rotation: CordicSinCosQ15Primitive
+	vectoring: CordicAtan2MagnitudeQ15Primitive
+
+	@RefContext(sourceContext)
+	public request: in logic
+
+	@RefContext(sourceContext)
+	public valid: in bool
+
+	@RefContext(sourceContext)
+	public angle: in logic[16]
+
+	@RefContext(sourceContext)
+	public x: in logic[16]
+
+	@RefContext(sourceContext)
+	public y: in logic[16]
+
+	// Observations retain the independently reset worker context.
+	public rotationAck: out logic
+	public vectoringAck: out logic
+	public sine: out int
+	public cosine: out int
+	public phase: out int
+	public magnitude: out uint
+	public rotationSuccess: out bool
+	public vectoringSuccess: out bool
+
+	/**
+	 * Preserves stimulus provenance and binds the shared clock and controlled reset.
+	 */
+	new(origin: IContext, clk: in clock, resetLine: in reset)
+	{
+		context.clk = clk
+		context.rst = resetLine
+		sourceContext = origin
+		rotation = new CordicSinCosQ15Primitive()
+		vectoring = new CordicAtan2MagnitudeQ15Primitive()
+	}
+
+	/**
+	 * Wires the same-clock stimulus and results without adding pipeline stages.
+	 */
+	process Observe[]()
+	{
+		rotation.request = cross this.request
+		rotation.valid = cross this.valid
+		rotation.phaseBits = cross this.angle
+		vectoring.request = cross this.request
+		vectoring.valid = cross this.valid
+		vectoring.xBits = cross this.x
+		vectoring.yBits = cross this.y
+		rotationAck = rotation.acknowledge
+		vectoringAck = vectoring.acknowledge
+		sine = rotation.sine
+		cosine = rotation.cosine
+		phase = vectoring.phase
+		magnitude = vectoring.magnitude
+		rotationSuccess = rotation.success
+		vectoringSuccess = vectoring.success
+	}
+}

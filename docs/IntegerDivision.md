@@ -1,7 +1,7 @@
 # Scheduled integer division and modulo
 
 Use `IntegerDivision<BITS>` for signed `int` operands and
-`UnsignedDivision<BITS>` for unsigned `uint` operands. Both implement
+`UnsignedDivision<BITS, IMPLEMENTATION>` for unsigned `uint` operands. Both implement
 `IIntegerDivision<T>`. These are exact scheduled components: a call may take many
 clock cycles. Neither implementation contains a runtime `/` or `%` operator.
 
@@ -78,14 +78,38 @@ own pending transaction too; there is no promised completion of a canceled call.
 
 ## Hardware and latency
 
-The unsigned core uses restoring division, consuming one dividend bit per
-explicit state iteration. Compare-before-shift avoids an overflowing 33-bit
-intermediate even for full-width uint operands. The signed adapter converts
-magnitudes using unsigned two's-complement arithmetic, including INT_MIN, then
-restores quotient and remainder signs. It does not duplicate the divider.
+The unsigned core offers two compile-time scheduling policies:
 
-BITS controls accepted range and iteration count. Setup, loop scheduling, signed
-adaptation, and function handshakes add cycles; BITS is not an exact call-latency
+| Policy | Bit-step schedule | Intended trade-off |
+| --- | --- | --- |
+| `DivisionImplementation.Staged` (default) | Three explicit states: shift, compare/subtract, select | Shorter combinational paths, additional latency |
+| `DivisionImplementation.Compact` | Original one-state compare-before-shift step | Fewer scheduled stages; a longer combinational path |
+
+```livt
+// Existing declarations select the staged implementation automatically.
+worker: UnsignedDivision<32>
+// Explicitly retain the previous bit-step implementation.
+compactWorker: UnsignedDivision<32, DivisionImplementation.Compact>
+```
+
+Use the same generic arguments when constructing the component. Both policies
+implement `IIntegerDivision<uint>` with identical results, validation and reset
+contracts. A staged worker shifts its operand instead of selecting a variable
+bit index. It keeps the shifted remainder's carry separately, computes comparison
+and subtraction in parallel, and registers them before selecting the result.
+This preserves full-width unsigned behavior without chaining several additions
+and subtractions in one clock state. Compact retains the original recurrence.
+Neither policy promises a target-independent maximum frequency or area saving.
+
+The signed adapter owns one unsigned worker using the staged default. It converts
+magnitudes using unsigned two's-complement arithmetic, including INT_MIN, then
+restores quotient and remainder signs. Existing signed and unsigned callers keep
+their APIs, but completion latency changes when they use the new default.
+
+BITS controls accepted range and iteration count. The staged loop counter uses
+`Bits.RequiredFor(BITS)` bits (six for a 32-bit divider), avoiding a full-width
+control-path decrement. Setup, loop scheduling, signed adaptation, and function
+handshakes add cycles; BITS is not an exact call-latency
 promise. External values and arithmetic temporaries use 32-bit Livt integers,
 so narrower BITS does not itself promise proportionally narrower mapped logic.
 Do not place a scheduled call inside a context-free/static inline function or a
@@ -119,33 +143,51 @@ base formatting needs bounded conversion algorithms or a separate scheduled
 formatting service in a higher-level package. A shared policy does not require
 all foundational code to depend on a math worker.
 
-## Migration status
+## Upgrading to 1.8.0
 
-Migrated in Livt.Math: UnsignedDivideInt32 (compatible adapter),
-SqrtNewtonRaphson, ReciprocalSqrtQ15, and range sampling in Lcg16/Xorshift24.
-TrigQ15's private four/eight-entry wrapping uses an equivalent mask. Existing
-fixed-point power-of-two expressions retain their signed rounding semantics.
+Existing `UnsignedDivision<BITS>` declarations and construction select Staged
+without source changes. Numeric results, failure handling and the
+`IIntegerDivision<uint>` interface are unchanged, but completion can take longer.
+Wait for the scheduled call to complete before reading results; review any
+surrounding cycle budgets or timeouts.
 
-Livt.ML's FLAN-T5 weight/attention dimension guards use the worker. The projection
-overflow guard is omitted for MAX_WIDTH <= 32767, where the existing row bound
-65536 proves the product fits int32; larger widths retain a scheduled check.
+To retain the previous unsigned bit-step implementation, specify Compact on
+both the owned field and its constructor:
 
-The audit also found legacy variable divisions in ML normalization/regression,
-softmax, streaming LayerNorm, and requantization, plus variable-power-of-two
-operations in Base.Bits. These are not blanket-converted: streaming handshakes,
-static inline contracts, rounding, and pre-existing overflow behavior require
-individual migration tests. This API establishes the common implementation and
-consumer contract; it does not claim that every historical `/` or `%` has gone.
+```livt
+// Inside the owning component:
+divider: UnsignedDivision<32, DivisionImplementation.Compact>
+
+new()
+{
+    divider = new UnsignedDivision<32, DivisionImplementation.Compact>()
+}
+```
+
+`IntegerDivision`, `UnsignedDivideInt32`, `SqrtNewtonRaphson`,
+`ReciprocalSqrtQ15`, `ReciprocalUQ15`, and range sampling in `Lcg16`/`Xorshift24`
+own unsigned workers using the staged default. Their numeric contracts are
+preserved, while operations that use those workers can take more cycles. Their
+wrappers do not expose this new unsigned policy parameter.
+
+`UnsignedDivisionPipelinePrimitive` is a separate streaming implementation.
+Its 64-stage latency and valid/ready contract are unaffected by this policy.
+See [the usage example](usage.md#scheduled-integer-division) for complete
+construction and result handling.
 
 ## Validation
 
+Run `livt test --run UnsignedDivisionPolicyTest` for both policies against
+independent arithmetic oracles, exhaustive four-bit inputs, 1/31/32-bit
+boundaries, deterministic full-width samples, convenience calls and recovery.
 Run `livt test --run IntegerDivisionTest` for exhaustive four-bit signed and
 unsigned pairs, full-width signed/unsigned boundaries, failure/recovery, and
 remainder/modulo semantics. Run the entire math suite after migrating consumers.
 Run `livt test --run IntegerDivisionResetTest` and
 `livt test --run AsyncIntegerDivisionResetTest` for cancellation and recovery
-with synchronous and asynchronous reset policies. Each caller and divider share
-the controlled reset domain, while the test controller uses the generated test
-clock and remains outside that reset domain. Simulation checks behavior;
-physical timing and resource use require separate synthesis measurements in the
-consumer design.
+with synchronous and asynchronous reset policies for both divider implementations.
+Each caller and divider share the controlled reset domain, while the test
+controller uses the generated test clock and remains outside that reset domain. Fixtures preserve signal origins
+with `@RefContext` and explicitly cross the shared-clock reset boundary.
+Simulation checks behavior; physical timing and resource use require separate
+synthesis measurements in the consumer design.

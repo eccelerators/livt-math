@@ -1,0 +1,60 @@
+namespace Livt.Math.Tests.Arithmetic
+
+using Livt.Math.Arithmetic
+
+/**
+ * Owns arithmetic workers in a separately reset test context on the shared clock.
+ * Explicit raw crossings preserve per-edge test timing across that reset boundary.
+ */
+component WideArithmeticResetDomain<STAGES: int, FAST: bool>
+{
+	// Owned arithmetic workers and the exact origin of test stimulus.
+	sourceContext: IContext
+	worker: WideArithmeticPrimitive
+
+	@RefContext(sourceContext)
+	public request: in logic
+
+	@RefContext(sourceContext)
+	public operation: in int
+
+	@RefContext(sourceContext)
+	public a: in logic[64]
+
+	@RefContext(sourceContext)
+	public b: in logic[64]
+
+	// Observations retain the independently reset worker context.
+	public acknowledge: out logic
+	public result: out logic[64]
+	public failed: out bool
+
+	/**
+	 * Preserves stimulus provenance and binds the shared clock and controlled reset.
+	 */
+	new(origin: IContext, clk: in clock, resetLine: in reset)
+	{
+		context.clk = clk
+		context.rst = resetLine
+		sourceContext = origin
+		worker = new WideArithmeticPrimitive()
+	}
+
+	/**
+	 * Wires the same-clock stimulus and results without adding pipeline stages.
+	 */
+	process Observe[]()
+	{
+		worker.roundingStages = STAGES
+		worker.powerOfTwoFastPath = FAST
+		worker.operations = 31
+		worker.outputBits = 31
+		worker.request = cross this.request
+		worker.operation = cross this.operation
+		worker.a = cross this.a
+		worker.b = cross this.b
+		acknowledge = worker.acknowledge
+		result = worker.result
+		failed = worker.failed
+	}
+}

@@ -1,0 +1,139 @@
+namespace Livt.Math.Tests.Arithmetic
+
+using Livt.Math.Arithmetic
+
+/**
+ * Both scheduling policies obey independent unsigned arithmetic oracles, bounds,
+ * retained-result and recovery contracts. All workers have one serialized owner.
+ */
+@Test
+component UnsignedDivisionPolicyTest
+{
+	// Default and explicit policies at full width and the minimum/intermediate widths.
+	staged: UnsignedDivision
+	compact: UnsignedDivision<32, DivisionImplementation.Compact>
+	stagedSmall: UnsignedDivision<4>
+	compactSmall: UnsignedDivision<4, DivisionImplementation.Compact>
+	stagedBit: UnsignedDivision<1>
+	compactBit: UnsignedDivision<1, DivisionImplementation.Compact>
+	staged31: UnsignedDivision<31>
+	compact31: UnsignedDivision<31, DivisionImplementation.Compact>
+
+	/**
+	 * Owns independent workers in the inherited test context.
+	 */
+	new()
+	{
+		staged = new UnsignedDivision()
+		compact = new UnsignedDivision<32, DivisionImplementation.Compact>()
+		stagedSmall = new UnsignedDivision<4>()
+		compactSmall = new UnsignedDivision<4, DivisionImplementation.Compact>()
+		stagedBit = new UnsignedDivision<1>()
+		compactBit = new UnsignedDivision<1, DivisionImplementation.Compact>()
+		staged31 = new UnsignedDivision<31>()
+		compact31 = new UnsignedDivision<31, DivisionImplementation.Compact>()
+	}
+
+	/**
+	 * Uses language division only in the simulation oracle, independent of the worker.
+	 */
+	@SuppressWarning("variable-divisor")
+	fn Check(worker: IIntegerDivision<uint>, dividend: uint, divisor: uint)
+	{
+		assert worker.Compute(dividend, divisor)
+		assert worker.GetQuotient() == dividend / divisor
+		assert worker.GetRemainder() == dividend % divisor
+		assert !worker.Failed()
+	}
+
+	/**
+	 * Exhausts every valid four-bit operand pair for each policy.
+	 */
+	@Test
+	fn ExhaustiveSmallOperands()
+	{
+		for (var a = 0; a < 16; a++) {
+			for (var b = 1; b < 16; b++) {
+				Check(stagedSmall, a as uint, b as uint)
+				Check(compactSmall, a as uint, b as uint)
+			}
+		}
+	}
+
+	/**
+	 * Exercises unsigned overflow-sensitive cases and a deterministic full-width sweep.
+	 */
+	@Test
+	fn FullWidthOperands()
+	{
+		var high: uint = 0x80000000 as uint
+		var maximum: uint = 0xffffffff as uint
+
+		for (var offset = 0; offset < 4; offset++) {
+			Check(staged, maximum, high + (offset as uint))
+			Check(compact, maximum, high + (offset as uint))
+			Check(staged, maximum - (offset as uint), 1)
+			Check(compact, maximum - (offset as uint), 1)
+			Check(staged, high, maximum - (offset as uint))
+			Check(compact, high, maximum - (offset as uint))
+		}
+
+		var dividend: uint = 0x13579bdf as uint
+		var divisor: uint = 0x2468ace1 as uint
+
+		for (var index = 0; index < 64; index++) {
+			dividend = dividend * 1664525 + 1013904223
+			divisor = divisor * 22695477 + 1
+			Check(staged, dividend, divisor | 1)
+			Check(compact, dividend, divisor | 1)
+		}
+	}
+
+	/**
+	 * Checks constant shift boundaries and rejection without operand truncation.
+	 */
+	@Test
+	fn ConfiguredWidths()
+	{
+		Check(stagedBit, 0, 1)
+		Check(compactBit, 0, 1)
+		Check(stagedBit, 1, 1)
+		Check(compactBit, 1, 1)
+		assert !stagedBit.Compute(2, 1)
+		assert !compactBit.Compute(1, 2)
+		Check(staged31, 2147483647, 3)
+		Check(compact31, 2147483647, 3)
+		assert !staged31.Compute(0x80000000 as uint, 1)
+		assert !compact31.Compute(1, 0x80000000 as uint)
+		assert !stagedSmall.Compute(16, 1)
+		assert !compactSmall.Compute(16, 1)
+		assert !stagedSmall.Compute(1, 16)
+		assert !compactSmall.Compute(1, 16)
+	}
+
+	/**
+	 * Checks convenience calls, invalid-result clearing and subsequent recovery.
+	 */
+	fn CheckRecovery(worker: IIntegerDivision<uint>)
+	{
+		assert worker.Divide(100, 7) == 14
+		assert worker.Remainder(100, 7) == 2
+		assert worker.ModuloEuclidean(100, 7) == 2
+		assert !worker.Compute(1, 0)
+		assert worker.Failed()
+		assert worker.GetQuotient() == 0
+		assert worker.GetRemainder() == 0
+		Check(worker, 0, 1)
+		Check(worker, 123, 123)
+	}
+
+	/**
+	 * Both policies preserve the scheduled interface's success and failure behavior.
+	 */
+	@Test
+	fn FailureAndRecovery()
+	{
+		CheckRecovery(staged)
+		CheckRecovery(compact)
+	}
+}
